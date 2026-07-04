@@ -7,7 +7,6 @@
 *.xml
 data/raw/*
 data/processed/*
-data/external/*
 !data/raw/README.md
 !data/processed/README.md
 !data/external/README.md
