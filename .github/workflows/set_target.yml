@@ -1,0 +1,80 @@
+name: Backfill target dates for existing items
+
+on:
+  workflow_dispatch:
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+    steps:
+      - name: Get project and field IDs
+        run: |
+          gh api graphql -f query='
+            query($login: String!, $number: Int!) {
+              user(login: $login){
+                projectV2(number: $number) {
+                  id
+                  fields(first: 20) {
+                    nodes {
+                      ... on ProjectV2Field { id name }
+                    }
+                  }
+                }
+              }
+            }' -f login=YOUR_USERNAME -F number=YOUR_PROJECT_NUMBER > project_data.json
+
+          echo 'PROJECT_ID='$(jq '.data.user.projectV2.id' project_data.json) >> $GITHUB_ENV
+          echo 'START_FIELD_ID='$(jq '.data.user.projectV2.fields.nodes[] | select(.name=="Start date") | .id' project_data.json) >> $GITHUB_ENV
+          echo 'TARGET_FIELD_ID='$(jq '.data.user.projectV2.fields.nodes[] | select(.name=="Target date") | .id' project_data.json) >> $GITHUB_ENV
+
+      - name: Fetch all items with their field values
+        run: |
+          gh api graphql -f query='
+            query($project: ID!, $cursor: String) {
+              node(id: $project) {
+                ... on ProjectV2 {
+                  items(first: 100, after: $cursor) {
+                    pageInfo { hasNextPage endCursor }
+                    nodes {
+                      id
+                      fieldValues(first: 20) {
+                        nodes {
+                          ... on ProjectV2ItemFieldDateValue {
+                            date
+                            field { ... on ProjectV2Field { name } }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }' -f project=$PROJECT_ID > all_items.json
+
+          jq -c '.data.node.items.nodes[]' all_items.json > items.jsonl
+
+      - name: Set target date = start date + 6 days, only where target is missing
+        run: |
+          while IFS= read -r item; do
+            ITEM_ID=$(echo "$item" | jq -r '.id')
+            START=$(echo "$item" | jq -r '[.fieldValues.nodes[] | select(.field.name=="Start date")][0].date // empty')
+            TARGET=$(echo "$item" | jq -r '[.fieldValues.nodes[] | select(.field.name=="Target date")][0].date // empty')
+
+            if [ -n "$START" ] && [ -z "$TARGET" ]; then
+              NEW_TARGET=$(date -d "$START +6 days" +%Y-%m-%d)
+              echo "Setting item $ITEM_ID target date to $NEW_TARGET (start: $START)"
+              gh api graphql -f query='
+                mutation($project: ID!, $item: ID!, $field: ID!, $date: Date!) {
+                  updateProjectV2ItemFieldValue(input: {
+                    projectId: $project
+                    itemId: $item
+                    fieldId: $field
+                    value: { date: $date }
+                  }) {
+                    projectV2Item { id }
+                  }
+                }' -f project=$PROJECT_ID -f item=$ITEM_ID -f field=$TARGET_FIELD_ID -f date=$NEW_TARGET
+            fi
+          done < items.jsonl
