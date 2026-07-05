@@ -1,0 +1,79 @@
+name: Add to project and set target date
+
+on:
+  issues:
+    types: [opened]
+  pull_request:
+    types: [opened]
+
+jobs:
+  add_and_set_date:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate token
+        id: generate-token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+
+      - name: Get content node ID
+        id: content
+        run: |
+          if [ "${{ github.event_name }}" = "issues" ]; then
+            echo "id=${{ github.event.issue.node_id }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "id=${{ github.event.pull_request.node_id }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Get project and field IDs
+        env:
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+        run: |
+          gh api graphql -f query='
+            query($login: String!, $number: Int!) {
+              user(login: $login){
+                projectV2(number: $number) {
+                  id
+                  fields(first: 20) {
+                    nodes {
+                      ... on ProjectV2Field { id name }
+                    }
+                  }
+                }
+              }
+            }' -f login=SkyAnalysis -F number=1 > project_data.json
+
+          echo 'PROJECT_ID='$(jq '.data.user.projectV2.id' project_data.json) >> $GITHUB_ENV
+          echo 'DATE_FIELD_ID='$(jq '.data.user.projectV2.fields.nodes[] | select(.name=="Target date") | .id' project_data.json) >> $GITHUB_ENV
+
+      - name: Add item to project
+        id: add_item
+        env:
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+        run: |
+          gh api graphql -f query='
+            mutation($project: ID!, $content: ID!) {
+              addProjectV2ItemById(input: { projectId: $project, contentId: $content }) {
+                item { id }
+              }
+            }' -f project=$PROJECT_ID -f content=${{ steps.content.outputs.id }} > add_result.json
+
+          echo 'ITEM_ID='$(jq '.data.addProjectV2ItemById.item.id' add_result.json) >> $GITHUB_ENV
+
+      - name: Set target date (today + 6 days)
+        env:
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+        run: |
+          TARGET_DATE=$(date -d "+6 days" +%Y-%m-%d)
+          gh api graphql -f query='
+            mutation($project: ID!, $item: ID!, $field: ID!, $date: Date!) {
+              updateProjectV2ItemFieldValue(input: {
+                projectId: $project
+                itemId: $item
+                fieldId: $field
+                value: { date: $date }
+              }) {
+                projectV2Item { id }
+              }
+            }' -f project=$PROJECT_ID -f item=$ITEM_ID -f field=$DATE_FIELD_ID -f date=$TARGET_DATE
