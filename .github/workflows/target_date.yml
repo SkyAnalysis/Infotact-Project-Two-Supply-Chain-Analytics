@@ -9,14 +9,9 @@ on:
 jobs:
   add_and_set_date:
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.PROJECT_TOKEN }}
     steps:
-      - name: Generate token
-        id: generate-token
-        uses: actions/create-github-app-token@v1
-        with:
-          app-id: ${{ vars.APP_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
-
       - name: Get content node ID
         id: content
         run: |
@@ -27,8 +22,6 @@ jobs:
           fi
 
       - name: Get project and field IDs
-        env:
-          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
         run: |
           gh api graphql -f query='
             query($login: String!, $number: Int!) {
@@ -48,9 +41,6 @@ jobs:
           echo 'DATE_FIELD_ID='$(jq '.data.user.projectV2.fields.nodes[] | select(.name=="Target date") | .id' project_data.json) >> $GITHUB_ENV
 
       - name: Add item to project
-        id: add_item
-        env:
-          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
         run: |
           gh api graphql -f query='
             mutation($project: ID!, $content: ID!) {
@@ -62,8 +52,6 @@ jobs:
           echo 'ITEM_ID='$(jq '.data.addProjectV2ItemById.item.id' add_result.json) >> $GITHUB_ENV
 
       - name: Set target date (today + 6 days)
-        env:
-          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
         run: |
           TARGET_DATE=$(date -d "+6 days" +%Y-%m-%d)
           gh api graphql -f query='
