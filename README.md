@@ -5,7 +5,7 @@ Time-series pipeline that forecasts product demand and flags supply chain anomal
 ## ⚙️ Project Type Flags
 - [x] Exploratory Data Analysis (EDA)
 - [ ] SQL Analysis / Querying
-- [ ] Dashboard / Data Visualization *(Week 4: in progress)*
+- [x] Dashboard / Data Visualization
 - [x] Data Pipeline / ETL
 - [x] Predictive Modelling / Machine Learning
 - [x] Data Cleaning / Wrangling
@@ -30,18 +30,18 @@ Time-series pipeline that forecasts product demand and flags supply chain anomal
 
 **Context:** Retail and manufacturing supply chains lose money in both directions, overestimating demand ties up capital in excess inventory, underestimating it causes stockouts and lost sales. Anomalies like sudden demand spikes or supplier delays often go undetected until the financial damage is already visible in the numbers.
 
-**Problem Statement:** Build a pipeline that forecasts 90 days product demand per category and automatically flags anomalous days in the sales/inventory data, without generating so many false alerts that the flags become noise.
+**Problem Statement:** Build a pipeline that forecasts 90-day product demand per category and automatically flags anomalous days in the sales/inventory data, without generating so many false alerts that the flags become noise.
 
 **Approach:** Cleaned and decomposed 2 years of daily sales/inventory data per category, tested three anomaly detection methods (Z-score, IQR, Isolation Forest) against both raw and decomposition-residual signals, then benchmarked a moving-average baseline against ARIMA and Facebook Prophet for demand forecasting.
 
-**Outcome:** Prophet outperformed both the baseline and ARIMA on the Electronics category (22.8% MAPE vs. 27.7% and 28.1% respectively), and detecting anomalies on decomposition residuals, rather than raw sales, substantially cut false positives during seasonal peaks like Black Friday.
+**Outcome:** Prophet outperformed both the baseline and ARIMA on the Electronics category (22.8% MAPE vs. 27.7% and 28.1% respectively), and detecting anomalies on decomposition residuals, rather than raw sales, substantially cut false positives during seasonal peaks like Black Friday. All of this was packaged into an interactive Streamlit app with a category selector, an adjustable forecast confidence interval, and anomaly markers overlaid on the historical chart.
 
 ## 2. Objectives
 
 - **Primary Objective:** Forecast 90-day demand per product category with a measurably better error rate than a naive baseline.
 - **Secondary Objective 1:** Detect anomalous sales/inventory days automatically, distinguishing genuine anomalies from expected seasonal spikes.
 - **Secondary Objective 2:** Contextualize every flagged anomaly against holiday, promotion, and stockout data before treating it as a real issue.
-- **Secondary Objective 3:** Package the winning forecast model into an interactive Streamlit app *(Week 4)*.
+- **Secondary Objective 3:** Package the winning forecast model into an interactive Streamlit app with user-adjustable controls.
 
 ## 3. Project Scope & Tools
 
@@ -61,6 +61,7 @@ Time-series pipeline that forecasts product demand and flags supply chain anomal
 | Analysis | Pandas, NumPy, statsmodels |
 | Modelling | statsmodels (ARIMA), Prophet, scikit-learn (Isolation Forest) |
 | Visualization | Matplotlib |
+| App / Deployment | Streamlit, Streamlit Community Cloud |
 | Version Control | Git / GitHub |
 | Documentation | Markdown |
 
@@ -75,12 +76,12 @@ supply-chain-analytics/
 ├── notebooks/
 │   ├── week1_preprocessing.ipynb
 │   ├── week2_anomaly_detection.ipynb
-│   ├── week3_forecasting.ipynb
-│   └── week4_streamlit_app.ipynb  # coming soon
+│   └── week3_forecasting.ipynb
 │
 ├── src/
+│   ├── __init__.py
 │   ├── preprocessing.py           # prepare_category()
-│   ├── anomaly_detection.py       # zscore_anomalies(), iqr_anomalies(), isoforest_anomalies()
+│   ├── anomaly_detection.py       # zscore/iqr/isoforest + residual_anomalies(), inventory_anomalies()
 │   └── forecasting.py             # baseline / ARIMA / Prophet forecast functions
 │
 ├── visuals/
@@ -89,11 +90,13 @@ supply-chain-analytics/
 ├── docs/
 │   └── data_dictionary.md
 │
+├── app.py                         # Streamlit app (Week 4)
+├── requirements.txt
 ├── .gitignore
 └── README.md
 ```
 
-> Raw data is excluded via `.gitignore`. To reproduce it, generate a synthetic dataset following the same schema (see Section 6), or request the data source separately.
+> Raw data is excluded via `.gitignore`. To reproduce it, generate a synthetic dataset following the same schema (see Section 6), or request the data source separately. Note: deploying `app.py` to Streamlit Community Cloud requires the data file to be reachable by the app, see the Deployment section below for how this is handled without committing raw data to the repo.
 
 ## 5. Data Workflow
 
@@ -111,6 +114,9 @@ Anomaly detection (Z-score, IQR, Isolation Forest) on raw + residual signals
 Chronological train/test split → Baseline / ARIMA / Prophet forecasting
       ↓
 MAPE / RMSE evaluation + visual comparison
+      ↓
+Prophet + anomaly detection wrapped into a Streamlit app (category dropdown,
+confidence interval slider, 90-day forecast chart, anomaly markers)
 ```
 
 - **Source:** Daily sales, pricing, and inventory logs per product category.
@@ -118,7 +124,26 @@ MAPE / RMSE evaluation + visual comparison
 - **Cleaning:** Calendar reindexed to guarantee every date is present; missing values filled with time-weighted interpolation (`interpolate(method="time")`).
 - **Transformation:** Seasonal decomposition split each series into trend, weekly seasonal, and residual components; residuals were used as a cleaner anomaly-detection signal than raw values.
 - **Analysis:** Statistical anomaly detection (Z-score, IQR, Isolation Forest) cross-checked against `is_holiday`/`is_promotion`/`stockout_flag`; forecasting benchmarked across three model types.
-- **Output:** MAPE/RMSE comparison tables, decomposition and forecast visualizations, and a set of reusable functions in `src/`.
+- **Output:** MAPE/RMSE comparison tables, decomposition and forecast visualizations, a set of reusable functions in `src/`, and an interactive Streamlit app (`app.py`) that surfaces the forecast and anomaly detection to a non-technical user.
+
+### Deployment
+
+The app is deployed on **Streamlit Community Cloud**:
+
+1. `app.py`, `src/`, and `requirements.txt` are pushed to this repository.
+2. On [share.streamlit.io](https://share.streamlit.io), the repo is connected with `app.py` set as the entry point.
+3. Streamlit Cloud installs `requirements.txt` and serves the app automatically on push, no manual redeploy step.
+
+**To run locally:**
+```bash
+pip install -r requirements.txt
+streamlit run app.py
+```
+Opens at `http://localhost:8501`.
+
+**Data access note:** raw data is excluded from version control per this project's `.gitignore` policy. For local development, place `supply_chain_daily_sales.csv` in `data/` (not tracked by git). For the deployed version, the app reads the dataset from [external storage location / Streamlit secrets, update once finalized] rather than a committed CSV, keeping raw data out of the repository while still letting the hosted app function.
+
+**Live app:** [add Streamlit Cloud URL once deployed]
 
 ## 6. Data Model & Schema
 
@@ -141,7 +166,7 @@ MAPE / RMSE evaluation + visual comparison
 | stockout_flag | boolean | Demand exceeded available inventory | False |
 
 **Row count (approx.):** 3,655 rows (5 categories × 731 days)
-**Date range:** 2024-01-01 – 2025-12-31
+**Date range:** 2024-01-01, 2025-12-31
 **Key relationship:** One time series per `product_category`; no cross-table joins required.
 
 *(ERD section omitted, single flat table, no relational schema.)*
@@ -180,13 +205,17 @@ Supplier delays don't spike sales, they cause inventory to drain toward zero as 
 **Insight 4: Prophet outperforms both a naive baseline and ARIMA for this data.**
 On the Electronics category, Prophet achieved 22.8% MAPE and 80.0 RMSE over a 90-day holdout (which included Black Friday), versus 27.7% MAPE / 132.1 RMSE for the moving-average baseline and 28.1% MAPE / 138.2 RMSE for ARIMA(2,1,2), consistent with Prophet being the only model explicitly configured to capture yearly seasonality.
 
+**Insight 5: Per-category, per-parameter caching is necessary for the app to feel responsive.**
+Retraining Prophet from scratch on every widget interaction (Streamlit reruns the full script on each change) made the app noticeably slow. Caching the forecast function per unique combination of category, confidence interval, and horizon (`@st.cache_data`) means only genuinely new inputs trigger retraining, switching back to a previously viewed category or confidence level is instant.
+
 ## 9. Recommendations
 
 | Priority | Recommendation | Based On | Suggested Owner |
 |---|---|---|---|
-| High | Use Prophet as the primary forecasting model for the Streamlit app, not ARIMA or moving average | Insight 4 | Data Analyst / Intern |
 | High | Run anomaly detection on decomposition residuals, not raw values, for all 5 categories | Insight 2 | Data Analyst / Intern |
+| High | Keep Prophet as the app's forecasting model; do not swap in ARIMA or moving average for production use | Insight 4 | Data Analyst / Intern |
 | Medium | Add a dedicated inventory/stockout-based anomaly check alongside sales-based detection | Insight 3 | Data Analyst / Intern |
+| Medium | Move raw data to external storage (e.g. cloud bucket or GitHub Release asset) so the deployed app doesn't require a committed CSV | Insight 5 / Section on Deployment | Data Analyst / Intern |
 | Low | Explore `auto_arima` for automated (p,d,q) tuning as a stronger ARIMA baseline, for comparison purposes only | Insight 4 | Data Analyst / Intern |
 
 ## 10. Assumptions & Limitations
@@ -197,34 +226,38 @@ On the Electronics category, Prophet achieved 22.8% MAPE and 80.0 RMSE over a 90
 - Isolation Forest's `contamination=0.02` is a reasonable estimate of the true anomaly rate; not independently derived from the data.
 
 ### Limitations
-- Detailed anomaly detection tuning (Insight 1–3) and model comparison (Insight 4) were validated in depth on one category (Electronics) as a proof of pipeline; full validation across all 5 categories is in progress.
+- Detailed anomaly detection tuning (Insight 1,3) and model comparison (Insight 4) were validated in depth on one category (Electronics) as a proof of pipeline; full validation across all 5 categories is in progress.
 - No external/exogenous variables (e.g. actual holiday calendars beyond fixed dates, competitor pricing, macroeconomic indicators) were incorporated into forecasting.
 - ARIMA order (2,1,2) was manually chosen rather than searched, a tuned ARIMA could narrow the gap with Prophet.
 - Dataset used for this internship project is synthetic; real-world data will likely have messier missingness patterns and less clean seasonality.
+- The deployed app currently loads data from a local CSV path; production use would need a proper data pipeline (database or cloud storage) rather than a flat file.
+- No automated tests exist for `app.py` beyond manual verification of widget interactions; a CI check (e.g. Streamlit's `AppTest`) would catch regressions before deployment.
 
 ## 11. Future Enhancements
 
-- [ ] Streamlit web app: category dropdown, 90-day forecast view, anomaly markers on chart *(Week 4)*
-- [ ] Forecast confidence interval slider in the app *(Week 4)*
-- [ ] Extend anomaly detection and forecasting validation to all 5 categories with a single comparison table
+- [ ] Extend anomaly detection and forecasting validation to all 5 categories with a single comparison table (currently validated in depth on Electronics)
 - [ ] Automated ARIMA order search via `auto_arima` for a fairer baseline comparison
-- [ ] Deployment instructions and hosted demo link
+- [ ] Move raw data out of local CSV into external storage for a cleaner deployed-app data pipeline
+- [ ] Add authentication or rate-limiting if the app is shared beyond internal review
+- [ ] Add a downloadable CSV/PDF export of the forecast from within the app
 
 ## 12. Deliverables
 
 | Deliverable | Description | Location |
 |---|---|---|
-| Cleaned dataset pipeline | `prepare_category()` — datetime indexing, calendar reindex, interpolation | `src/preprocessing.py` |
+| Cleaned dataset pipeline | `prepare_category()`, datetime indexing, calendar reindex, interpolation | `src/preprocessing.py` |
 | Anomaly detection functions | Z-score, IQR, Isolation Forest implementations | `src/anomaly_detection.py` |
 | Forecasting functions | Baseline, ARIMA, Prophet implementations | `src/forecasting.py` |
 | Decomposition visuals | Trend/seasonal/residual charts per category | `visuals/decomposition_*.png` |
-| Week 1–3 notebooks | Preprocessing, anomaly detection, forecasting walkthroughs | `notebooks/` |
-| Streamlit app | Interactive forecast + anomaly dashboard | *Coming soon — Week 4* |
+| Week 1,3 notebooks | Preprocessing, anomaly detection, forecasting walkthroughs | `notebooks/` |
+| Streamlit app | Interactive forecast + anomaly dashboard, category dropdown, confidence interval slider, forecast horizon slider, anomaly markers on chart | `app.py` |
+| App dependencies | Pinned package list for local/cloud deployment | `requirements.txt` |
+| Live deployed app | Hosted, publicly accessible version | *[Streamlit Cloud URL, add once deployed]* |
 
 ## 13. Author
 
 Godwin Thompson (Sky)
-Data Analytics Intern, Infotact Solutions & Co. Data Analytics Training Programme.
+Data Analytics Intern, Infotact Solutions & Co., Data Analytics Training Programme, Bliss Analytics
 
 - 💼 GitHub: SkyAnalysis
 
