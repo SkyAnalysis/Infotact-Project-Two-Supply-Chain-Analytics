@@ -13,23 +13,33 @@ st.caption("#### Infotact Data Analytics Internship - Project 2")
 st.caption("### Intern: Godwin Thompson")
 
 
-# ---------------- Load data (cached) ----------------
 @st.cache_data
 def load_data():
     df = pd.read_csv("supply_chain_daily_sales.csv", parse_dates=["date"])
     return df
 
+
 df = load_data()
 categories = sorted(df["product_category"].unique())
-months = sorted(df["date"].dt.to_period("M").unique())
-quarters = sorted(df["date"].dt.to_period("Q").unique())
 
-#---------------- Sidebar controls ----------------
+# ---------------- Sidebar controls ----------------
 st.sidebar.header("Controls", divider="grey")
 
 selected_category = st.sidebar.selectbox("Product category", categories)
-selected_quarter = st.sidebar.selectbox("Quarter", quarters)
-selected_month = st.sidebar.selectbox("Month", months) 
+
+st.sidebar.subheader("Filter historical view", divider="grey")
+
+year_options = ["All"] + sorted(df["date"].dt.year.unique().tolist())
+selected_year = st.sidebar.selectbox("Year", year_options)
+
+quarter_options = ["All", "Q1", "Q2", "Q3", "Q4"]
+selected_quarter = st.sidebar.selectbox("Quarter", quarter_options)
+
+month_options = ["All", "January", "February", "March", "April", "May", "June",
+                  "July", "August", "September", "October", "November", "December"]
+selected_month = st.sidebar.selectbox("Month", month_options)
+
+st.sidebar.subheader("Forecast settings", divider="grey")
 
 confidence = st.sidebar.slider(
     "Forecast confidence interval",
@@ -53,19 +63,45 @@ def get_category_data(category):
 cat_df = get_category_data(selected_category)
 series = cat_df["units_sold"]
 
+
+# ---------------- Apply Year / Quarter / Month filter to the HISTORICAL view ----------------
+def filter_by_period(data, year, quarter, month):
+    """Filter historical data by year/quarter/month. Does not touch the
+    forecast — forecasting always trains on the full history."""
+    filtered = data.copy()
+    if year != "All":
+        filtered = filtered[filtered.index.year == year]
+    if quarter != "All":
+        q_num = int(quarter[1])  # "Q1" -> 1
+        filtered = filtered[filtered.index.quarter == q_num]
+    if month != "All":
+        filtered = filtered[filtered.index.month_name() == month]
+    return filtered
+
+
+filtered_cat_df = filter_by_period(cat_df, selected_year, selected_quarter, selected_month)
+
+# fallback: if a filter combination returns nothing (e.g. Q1 + December), warn instead of crashing
+if filtered_cat_df.empty:
+    st.sidebar.warning("No data for that Year/Quarter/Month combination, showing full history instead.")
+    filtered_cat_df = cat_df
+
+filtered_series = filtered_cat_df["units_sold"]
+
 # ---------------- Forecast (cached per category + confidence + horizon) ----------------
+# NOTE: forecast always trains on the FULL history (cat_df), not the filtered view —
+# filtering to one quarter would starve Prophet of the data it needs to learn
+# yearly/weekly seasonality.
 @st.cache_data
-def get_forecast(category, interval_width, periods, quarter=None, month=None):
+def get_forecast(category, interval_width, periods):
     s = get_category_data(category)["units_sold"]
     return prophet_forecast(s, periods=periods, interval_width=interval_width)
 
 
 with st.spinner("Generating forecast..."):
-    forecast = get_forecast(selected_category, confidence, forecast_horizon, 
-                            selected_quarter, selected_month)
+    forecast = get_forecast(selected_category, confidence, forecast_horizon)
 
-
-# ---------------- Anomaly detection (cached per category) ----------------
+# ---------------- Anomaly detection (cached per category, then filtered to the selected period) ----------------
 @st.cache_data
 def get_anomalies(category):
     d = get_category_data(category)
@@ -76,13 +112,45 @@ def get_anomalies(category):
 
 
 anomalies = get_anomalies(selected_category)
+anomalies_in_period = anomalies[anomalies.index.isin(filtered_cat_df.index)]
 
-# ---------------- Layout: KPIs ----------------
-avg_daily_revenue = (cat_df["units_sold"] * cat_df["unit_price"]).mean()
+# ---------------- Layout: KPIs (reflect the filtered period) ----------------
+avg_daily_revenue = (filtered_cat_df["units_sold"] * filtered_cat_df["unit_price"]).mean()
 
 col1, col2, col3, col4 = st.columns(4)
-col1.metric("Avg daily units sold (history)", f"{series.mean():.0f}")
-col2.metric("Avg daily revenue (history)", f"${avg_daily_revenue:,.0f}")
-col3.metric("Forecasted demand (next {} days)".format(forecast_horizon),
-            f"{forecast['yhat'].sum():,.0f} units")
-col4.metric("Anomalies flagged (history)", len(anomalies))
+col1.metric("Avg daily units sold (selected period)", f"{filtered_series.mean():.0f}")
+col2.metric("Avg daily revenue (selected period)", f"${avg_daily_revenue:,.0f}")
+col3.metric(f"Forecasted demand (next {forecast_horizon} days)", f"{forecast['yhat'].sum():.0f} units")
+col4.metric("Anomalies flagged (selected period)", len(anomalies_in_period))
+
+# ---------------- Chart ----------------
+period_label_parts = [p for p in [
+    None if selected_year == "All" else str(selected_year),
+    None if selected_quarter == "All" else selected_quarter,
+    None if selected_month == "All" else selected_month,
+] if p]
+period_label = " ".join(period_label_parts) if period_label_parts else "Full History"
+
+st.subheader(f"{selected_category}: {period_label}  Sales & {forecast_horizon}-Day Forecast")
+
+fig, ax = plt.subplots(figsize=(12, 5))
+
+ax.plot(filtered_cat_df.index, filtered_cat_df["units_sold"],
+        label=f"Historical sales ({period_label})", color="steelblue")
+
+# only show the forecast on the chart if the filtered view runs up to the end of history
+# (otherwise a forecast tacked onto a filtered-out-of-context Q1 view is misleading)
+if filtered_cat_df.index.max() == cat_df.index.max():
+    ax.plot(forecast.index, forecast["yhat"], label="Forecast", color="darkorange")
+    ax.fill_between(forecast.index, forecast["yhat_lower"], forecast["yhat_upper"],
+                     color="darkorange", alpha=0.2, label=f"{int(confidence*100)}% confidence interval")
+
+if show_anomalies and len(anomalies_in_period) > 0:
+    ax.scatter(anomalies_in_period.index, anomalies_in_period["units_sold"],
+               color="red", marker="x", s=80, zorder=5, label="Flagged anomaly")
+
+ax.set_xlabel("Date")
+ax.set_ylabel("Units sold")
+ax.legend(loc="upper left")
+ax.grid(alpha=0.3)
+st.pyplot(fig)
