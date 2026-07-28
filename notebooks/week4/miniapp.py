@@ -181,7 +181,7 @@ st.caption(
 
 # ---------------- Decomposition (all categories, in tabs) ----------------
 st.divider()
-st.subheader("Time-Series Decomposition — All Categories")
+st.subheader("Time-Series Decomposition: All Categories")
 st.caption(
     "Each series broken into Observed, Trend, Seasonal (weekly), and Residual components. "
     "This is what anomaly detection runs against under the hood."
