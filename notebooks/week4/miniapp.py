@@ -9,8 +9,10 @@ from forecasting import prophet_forecast
 st.set_page_config(page_title="Supply Chain Demand Forecast", layout="wide")
 
 st.title("📦 Supply Chain Demand Forecast & Anomaly Detection")
+st.caption("Project Description: This project aims to forecast the demand for products in a supply chain and detect anomalies in historical sales data. The forecasting is done using Facebook Prophet, which captures weekly and yearly seasonality patterns. Anomalies are detected based on residuals and inventory levels.")
 st.caption("#### Infotact Data Analytics Internship - Project 2")
 st.caption("### Intern: Godwin Thompson")
+st.subheader("", divider="grey", help="This Streamlit app allows users to explore historical sales data, forecast future demand, and identify anomalies in the supply chain. Users can filter the historical view by year, quarter, and month, adjust forecast settings, and visualize the results in an interactive chart. The app also provides key performance indicators (KPIs) for the selected period and displays flagged anomalies in a table format.")
 
 
 @st.cache_data
@@ -154,3 +156,23 @@ ax.set_ylabel("Units sold")
 ax.legend(loc="upper left")
 ax.grid(alpha=0.3)
 st.pyplot(fig)
+
+
+# ---------------- Anomaly table ----------------
+if show_anomalies:
+    st.subheader(f"Flagged Anomalies {period_label}")
+    if len(anomalies_in_period) == 0:
+        st.write("No anomalies flagged for this category in the selected period.")
+    else:
+        display_cols = ["units_sold", "ending_inventory", "is_holiday",
+                         "is_promotion", "promotion_name", "stockout_flag"]
+        st.dataframe(anomalies_in_period[display_cols].sort_index(ascending=False))
+
+# ---------------- Forecast data table ----------------
+with st.expander("View raw forecast data"):
+    st.dataframe(forecast)
+
+st.caption(
+    "Model: Facebook Prophet (weekly + yearly seasonality), always trained on full history. "
+    "Year/Quarter/Month filters affect the historical view and KPIs only, not the forecast itself."
+)
