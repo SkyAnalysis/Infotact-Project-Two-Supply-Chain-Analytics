@@ -5,6 +5,7 @@ import matplotlib.pyplot as plt
 from preprocessing import prepare_category
 from anomaly_detection import residual_anomalies, inventory_anomalies
 from forecasting import prophet_forecast
+from decomposition import get_decomposition, plot_decomposition
 
 st.set_page_config(page_title="Supply Chain Demand Forecast", layout="wide")
 
@@ -176,3 +177,26 @@ st.caption(
     "Model: Facebook Prophet (weekly + yearly seasonality), always trained on full history. "
     "Year/Quarter/Month filters affect the historical view and KPIs only, not the forecast itself."
 )
+
+
+# ---------------- Decomposition (all categories, in tabs) ----------------
+st.divider()
+st.subheader("Time-Series Decomposition — All Categories")
+st.caption(
+    "Each series broken into Observed, Trend, Seasonal (weekly), and Residual components. "
+    "This is what anomaly detection runs against under the hood."
+)
+
+
+@st.cache_data
+def get_decomposition_data(category):
+    d = get_category_data(category)
+    return get_decomposition(d["units_sold"])
+
+
+tabs = st.tabs(categories)
+for tab, cat in zip(tabs, categories):
+    with tab:
+        decomp_df = get_decomposition_data(cat)
+        fig = plot_decomposition(decomp_df, cat)
+        st.pyplot(fig)
