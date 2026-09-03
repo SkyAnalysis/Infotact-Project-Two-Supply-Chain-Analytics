@@ -81,7 +81,6 @@ def filter_by_period(data, year, quarter, month):
         filtered = filtered[filtered.index.month_name() == month]
     return filtered
 
-
 filtered_cat_df = filter_by_period(cat_df, selected_year, selected_quarter, selected_month)
 
 # fallback: if a filter combination returns nothing (e.g. Q1 + December), warn instead of crashing
@@ -112,7 +111,6 @@ def get_anomalies(category):
     inv_flags = inventory_anomalies(d)
     combined = resid_flags | inv_flags
     return d[combined]
-
 
 anomalies = get_anomalies(selected_category)
 anomalies_in_period = anomalies[anomalies.index.isin(filtered_cat_df.index)]
